@@ -34,12 +34,28 @@ export default function CouncilRoom({ code }: { code: string }) {
     if (error) alert(error.message);
   }
 
+  const [status, setStatus] = useState("lobby"); //status=current value. SetStatus changes it. When State changes, react redraws the screen
+
+async function startCouncil() {
+  const { data, error } = await supabase //wait for reply from supabase
+    .from("councils")
+    .update({ status: "started" })
+    .eq("code", code)
+    .select("status")
+    .maybeSingle(); //in Councils, change status to startet, where the code is code
+
+  if (error) return alert(error.message);
+  if (!data) return alert("Couldn't start the council");
+  setStatus(data.status);
+}
+
   return (
     <div>
       <h1>Council {code}</h1>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
       <button className="btn btn-primary" onClick={join}>Join</button>
       <ul>{members.map((m) => <li key={m.id}>{m.name}</li>)}</ul>
+      <button className="btn btn-primary" onClick={startCouncil}>Commence Council</button>
     </div>
   );
 }
