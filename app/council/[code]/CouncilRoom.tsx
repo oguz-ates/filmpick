@@ -3,51 +3,66 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
-
 type Member = { id: number; name: string };
 
 export default function CouncilRoom({ code }: { code: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [name, setName] = useState("");
+  // STEP 2: this browser's copy of the status
+  const [status, setStatus] = useState("lobby");
 
   useEffect(() => {
-    // 1. initial load
+    // Load the members
     supabase.from("members").select("id, name").eq("council_code", code)
       .then(({ data }) => setMembers(data ?? []));
 
-    // 2. live updates
+    // STEP 3a: load the current status
+    supabase.from("councils").select("status").eq("code", code).maybeSingle()
+      .then(({ data }) => { if (data) setStatus(data.status); });
+
     const channel = supabase
       .channel(`council-${code}`)
+      // Someone joined
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "members", filter: `council_code=eq.${code}` },
         (payload) => setMembers((prev) => [...prev, payload.new as Member])
       )
+      // STEP 3b: the council's status changed
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "councils", filter: `code=eq.${code}` },
+        (payload) => setStatus(payload.new.status)
+      )
       .subscribe();
 
-    // 3. cleanup
+    // Stop listening when leaving the page
     return () => { supabase.removeChannel(channel); };
   }, [code]);
 
- async function join() {
+  async function join() {
     const { error } = await supabase.from("members").insert({ council_code: code, name });
     if (error) alert(error.message);
   }
 
-  const [status, setStatus] = useState("lobby"); //status=current value. SetStatus changes it. When State changes, react redraws the screen
+  // STEP 2: runs when the button is clicked
+  async function startCouncil() {
+    const { data, error } = await supabase
+      .from("councils")
+      .update({ status: "started" })
+      .eq("code", code)
+      .select("status")
+      .maybeSingle();
 
-async function startCouncil() {
-  const { data, error } = await supabase //wait for reply from supabase
-    .from("councils")
-    .update({ status: "started" })
-    .eq("code", code)
-    .select("status")
-    .maybeSingle(); //in Councils, change status to startet, where the code is code
+    if (error) return alert(error.message);
+    if (!data) return alert("Couldn't start the council");
+    setStatus(data.status);
+  }
 
-  if (error) return alert(error.message);
-  if (!data) return alert("Couldn't start the council");
-  setStatus(data.status);
-}
+  // STEP 4: show a different screen once started
+  if (status === "started") {
+    return <h1>The council has commenced!</h1>;
+  }
 
   return (
     <div>
@@ -55,7 +70,14 @@ async function startCouncil() {
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
       <button className="btn btn-primary" onClick={join}>Join</button>
       <ul>{members.map((m) => <li key={m.id}>{m.name}</li>)}</ul>
-      <button className="btn btn-primary" onClick={startCouncil}>Commence Council</button>
+      {/* STEP 5: needs at least 2 members */}
+      <button
+        className="btn btn-primary"
+        onClick={startCouncil}
+        disabled={members.length < 2}
+      >
+        Commence Council
+      </button>
     </div>
   );
 }
