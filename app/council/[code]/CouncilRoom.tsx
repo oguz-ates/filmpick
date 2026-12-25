@@ -9,14 +9,15 @@ export default function CouncilRoom({ code }: { code: string }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [name, setName] = useState("");
   // STEP 2: this browser's copy of the status
-  const [status, setStatus] = useState("lobby");
+  const [status, setStatus] = useState("lobby"); //status is the current value and setstatus changes ist and redraws the screen
+  const [ready, setReady] = useState(false); //ready is used to check if user has inserted their name
 
   useEffect(() => {
     // Load the members
     supabase.from("members").select("id, name").eq("council_code", code)
       .then(({ data }) => setMembers(data ?? []));
 
-    // STEP 3a: load the current status
+    // STEP 3a: load the current status for people who refresh or arrive late
     supabase.from("councils").select("status").eq("code", code).maybeSingle()
       .then(({ data }) => { if (data) setStatus(data.status); });
 
@@ -28,7 +29,7 @@ export default function CouncilRoom({ code }: { code: string }) {
         { event: "INSERT", schema: "public", table: "members", filter: `council_code=eq.${code}` },
         (payload) => setMembers((prev) => [...prev, payload.new as Member])
       )
-      // STEP 3b: the council's status changed
+      // STEP 3b: the council's status changed (for people waiting in lobby)
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "councils", filter: `code=eq.${code}` },
@@ -42,11 +43,13 @@ export default function CouncilRoom({ code }: { code: string }) {
 
   async function join() {
     const { error } = await supabase.from("members").insert({ council_code: code, name });
-    if (error) alert(error.message);
+    
+    if (error) return alert(error.message);
+    setReady(true); //if the user has inserted their name, ready is set to true
   }
 
   // STEP 2: runs when the button is clicked
-  async function startCouncil() {
+  async function startCouncil() { //Updates the status of the council to "started" in the database
     const { data, error } = await supabase
       .from("councils")
       .update({ status: "started" })
@@ -54,7 +57,7 @@ export default function CouncilRoom({ code }: { code: string }) {
       .select("status")
       .maybeSingle();
 
-    if (error) return alert(error.message);
+    if (error) return alert(error.message); //shows messages if something goes wrong
     if (!data) return alert("Couldn't start the council");
     setStatus(data.status);
   }
@@ -68,13 +71,14 @@ export default function CouncilRoom({ code }: { code: string }) {
     <div>
       <h1>Council {code}</h1>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
-      <button className="btn btn-primary" onClick={join}>Join</button>
+     {ready==false ? <button className="btn btn-primary" onClick={join}>join</button>
+      : <button className="btn btn-primary" >You're in! Waiting for others</button>}
       <ul>{members.map((m) => <li key={m.id}>{m.name}</li>)}</ul>
       {/* STEP 5: needs at least 2 members */}
       <button
         className="btn btn-primary"
         onClick={startCouncil}
-        disabled={members.length < 2}
+        disabled={members.length < 2} //if less then 2 members, button is disabled
       >
         Commence Council
       </button>
